@@ -42,20 +42,21 @@ def load_ml_targets(csv_path: str = "/opt/airflow/data/gold/ml_targets.csv") -> 
     bad_station_regex = r"(?i)(?:WAREHOUSE|REPAIR|TEST|HQ QR|CHARGING STATION)"
     df = df[~df["start_station_id_norm"].str.contains(bad_station_regex, regex=True)].copy()
 
-    # 2. Gabungkan 62 pasang baris ganda pada stasiun 331
+    # 2. Gabungkan pasang baris ganda jika ada (contoh: stasiun 331 & 331.0)
     key_cols = ["start_station_id_norm", "day_name", "hour_key", "rideable_type"]
     if df.duplicated(subset=key_cols).any():
         df_grouped = df.groupby(key_cols, as_index=False).agg(
             total_casual_trips=("total_casual_trips", "sum"),
             predicted_member_like_trips=("predicted_member_like_trips", "sum"),
-            priority_tier=("priority_tier", "first"),
         )
         df_grouped["conversion_propensity_score"] = (
             df_grouped["predicted_member_like_trips"] / df_grouped["total_casual_trips"]
         ).round(4)
-        df_grouped["priority_tier"] = df_grouped.apply(assign_priority_tier, axis=1)
     else:
         df_grouped = df.copy()
+
+    # Selalu seragamkan aturan priority_tier agar konsisten dengan dasbor
+    df_grouped["priority_tier"] = df_grouped.apply(assign_priority_tier, axis=1)
 
     conn = get_pg_connection()
     try:
